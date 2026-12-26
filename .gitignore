@@ -1,0 +1,14 @@
+secrets.h
+.env
+media/raw/
+reflection/video/*
+!reflection/video/.gitkeep
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Editor and system files
+.obsidian/
+.DS_Store
