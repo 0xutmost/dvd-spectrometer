@@ -1,7 +1,18 @@
-# CAD / mechanical design - v1 (cardboard, no lens)
-Online model link:
-Tool: ___ (Onshape / FreeCAD / Python → SVG / paper; I decide)
-Exports (SVG/PDF templates, STEP) go in this folder.
+# CAD / mechanical design
+
+## Files (2026-12-30)
+| File | What |
+|---|---|
+| `3in1_spectrometer.step` | The 3-in-1 as one assembly, for Onshape, FreeCAD and others. All sizes: [spec-sheet.md](../docs/spec-sheet.md) |
+| `3in1_print-plate-1.3mf` | Base plate, blade clamp, lens ring, DVD clip, camera plate and hood, small parts |
+| `3in1_print-plate-2.3mf` | Lid, slit, lens and DVD holders, both phone holders, camera carriage. The DVD holder needs supports |
+| `old_v3_spectrometer.step` | The v3 body, kept for the history |
+
+**Don't print the plates as they are.** Phone, lens and camera sizes in them are partly guesses: measure first (list in the spec sheet, section 8), change the model, export again. Bed 256 × 256 mm, black PETG. Someone qualified should check the design before use.
+
+---
+
+# Old notes: v1 (cardboard, no lens)
 
 ## Design order (each step needs the one before)
 | # | Design item | Depends on | Output |
