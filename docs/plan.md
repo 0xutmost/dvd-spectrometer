@@ -2,6 +2,8 @@
 
 Problem: I want to measure the wavelengths in a light source (lamps, LEDs, the Sun, flames) with error bars, but a real spectrometer costs hundreds of dollars. A DVD's data tracks are a diffraction grating (d ≈ 0.74 µm), so a phone + a piece of DVD + a slit can become a real, calibrated instrument for a few dollars.
 
+**Changed 2026-12-30: building the 3-in-1.** Numbers: [spec-sheet.md](spec-sheet.md). Parts: [bom/README.md](../bom/README.md). Reasons: [decisions.md](decisions.md). The success tests and risks below still count; the v1 goal, the diagram and the timeline are the old plan.
+
 Goal (v1): a light-tight cardboard spectrometer (slit → peeled-DVD transmission grating → phone camera with locked settings) plus a Python script that turns a photo into a calibrated spectrum (intensity vs wavelength, with uncertainties).
 
 Focus (2026-12-17): highest precision I can get on a low budget, **simulation first**: see [simulation-plan.md](simulation-plan.md).

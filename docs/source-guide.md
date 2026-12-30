@@ -135,7 +135,7 @@ Prices are my estimates; check local availability.
 
 ## Materials
 
-The basic build costs about $5–20 and the lens upgrade adds about $10–80 (my estimates; Tashkent prices vary).
+The basic build costs about $5–20 and the lens upgrade adds about $10–80 (my estimates; local prices vary).
 
 | Item | Purpose | Approx. cost | Needed? |
 | --- | --- | --- | --- |
