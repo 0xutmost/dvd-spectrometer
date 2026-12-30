@@ -1,0 +1,21 @@
+[project]
+name = "p1-1-dvd-spectrometer"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = [
+    "matplotlib>=3.11.2",
+    "numpy>=2.5.5",
+    "pytest>=9.2.0",
+    "scipy>=1.18.1",
+]
+
+# Editor type checker (Zed uses basedpyright): always use this project's venv
+[tool.basedpyright]
+venvPath = "."
+venv = ".venv"
+typeCheckingMode = "standard"
+
+# Style checker: only report real mistakes (syntax errors, undefined names,
+# broken comparisons), not unused imports, import order or formatting
+[tool.ruff.lint]
+select = ["E9", "F63", "F7", "F82"]

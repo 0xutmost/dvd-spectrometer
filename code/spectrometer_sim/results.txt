@@ -1,0 +1,78 @@
+Output of three_in_one.py, 2026-12-30. Simulated, nothing here is measured.
+
+WIDTHS. How thin is a line, and where does it go?
+   Setup 1: phone at 52.9 degrees, light at 546 nm = 100 % of setup 1
+      colour (nm)          404.7    435.8    546.1    589.3    656.3    700.0
+      leaves at (deg)       41.4     43.9     52.6     56.0     61.2     64.6
+      line width (nm)       0.46     0.48     0.52     0.51     0.54     0.52
+      one pixel (nm)       0.222    0.229    0.243    0.244    0.238    0.234
+      light, middle = 1     1.00     1.04     1.00     0.98     0.96     0.91
+   Setup 2: phone at 99.5 degrees, light at 546 nm = 114 % of setup 1
+      colour (nm)          404.7    435.8    546.1    589.3    640.2    656.3
+      leaves at (deg)       73.2     78.2     97.6    106.6    119.8    125.2
+      line width (nm)       0.19     0.21     0.22     0.20     0.15     0.13
+      one pixel (nm)       0.094    0.099    0.097    0.083    0.053    0.041
+      light, middle = 1     0.39     0.55     1.00     1.09     0.85     0.65
+   Setup 3: USB camera, turned to each colour
+      slit 0.10 mm, width    0.140    0.141    0.129    0.122
+      slit 0.05 mm, width    0.113    0.095    0.087    0.077
+      slit 0.03 mm, width    0.102    0.091    0.082    0.065
+      one photo covers about 45 nm
+
+MISTAKES. One thing is built wrong (546 nm)
+   mistake                       setup 1   setup 2   light
+   as designed                    0.51 nm   0.22 nm    100 %
+   slit 0.05 mm                   0.48 nm   0.19 nm     50 %
+   slit 0.2 mm                    0.59 nm   0.27 nm    200 %
+   slit 0.3 mm                    0.78 nm   0.37 nm    300 %
+   slit wedge 0.05 to 0.15 mm     0.50 nm   0.21 nm    100 %
+   lens 5 mm out of focus         0.51 nm   0.22 nm    102 %
+   lens 10 mm out of focus        0.50 nm   0.22 nm    104 %
+   DVD angle 3 deg off            0.47 nm   0.21 nm     88 %
+   grooves turned 1 deg           0.53 nm   0.24 nm    100 %
+   grooves turned 3 deg           0.68 nm   0.44 nm    100 %
+   DVD bent, radius 1 m           0.63 nm   0.25 nm    100 %
+   DVD bent, radius 0.3 m         1.53 nm   0.60 nm     99 %
+   DVD waves 0.5 mrad             0.64 nm   0.26 nm    100 %
+   no hole plate                  0.80 nm   0.33 nm    198 %
+   hole 0.5 mm off                0.52 nm   0.21 nm     96 %
+   phone turned 3 deg             0.51 nm   0.21 nm    100 %
+   phone rolled 2 deg             0.68 nm   0.28 nm    100 %
+   phone focused at 2 m           0.63 nm   0.26 nm    100 %
+   phone focused at 0.5 m         1.86 nm   0.76 nm    100 %
+   phone blur 6 pixels            0.80 nm   0.33 nm    100 %
+
+MOVES. Something moves after the calibration: biggest error at 436, 500, 589 and 640 nm
+   first number: as it is; second: corrected with the green mercury line
+   phone turns 0.06 deg   setup 1: 0.77 -> 0.005 nm    setup 2: 0.37 -> 0.002 nm
+   DVD turns 0.2 deg      setup 1: 1.30 -> 0.042 nm    setup 2: 0.58 -> 0.235 nm
+   lens slips 0.1 mm      setup 1: 0.25 -> 0.007 nm    setup 2: 0.13 -> 0.045 nm
+   hole moves 0.1 mm      setup 1: 0.00 -> 0.005 nm    setup 2: 0.00 -> 0.003 nm
+   5 C warmer             setup 1: 0.22 -> 0.033 nm    setup 2: 0.22 -> 0.103 nm
+
+CALIBRATION. Error at lines that were not used in the fit (mean, then scatter between photos)
+   Setup 1, phone lens distortion 1 %      500 nm           589 nm           611 nm           656 nm
+      mercury only, simple fit        -0.003 ± 0.008  +0.007 ± 0.011  +0.035 ± 0.015  +0.119 ± 0.032
+      mercury only, distortion fit    -0.002 ± 0.008  -0.003 ± 0.013  +0.003 ± 0.024  -0.002 ± 0.077
+      mercury + neon, distortion fit  -0.002 ± 0.007  -0.004 ± 0.008  +0.002 ± 0.006  -0.003 ± 0.012
+   Setup 1, phone lens distortion 3 %      500 nm           589 nm           611 nm           656 nm
+      mercury only, simple fit        -0.008 ± 0.008  +0.027 ± 0.012  +0.101 ± 0.016  +0.362 ± 0.033
+      mercury only, distortion fit    -0.002 ± 0.009  -0.003 ± 0.014  +0.004 ± 0.023  -0.000 ± 0.066
+      mercury + neon, distortion fit  -0.002 ± 0.008  -0.004 ± 0.008  +0.002 ± 0.007  -0.006 ± 0.012
+   Setup 2, phone lens distortion 1 %      500 nm           589 nm           611 nm           656 nm
+      mercury only, simple fit        +0.049 ± 0.004  +0.092 ± 0.003  +0.369 ± 0.005  +1.870 ± 0.017
+      mercury only, distortion fit    +0.001 ± 0.004  +0.002 ± 0.003  +0.009 ± 0.006  +0.047 ± 0.033
+      mercury + neon, distortion fit  +0.002 ± 0.004  -0.000 ± 0.002  -0.001 ± 0.002  +0.001 ± 0.004
+   Setup 2, phone lens distortion 3 %      500 nm           589 nm           611 nm           656 nm
+      mercury only, simple fit        +0.134 ± 0.004  +0.280 ± 0.003  +1.119 ± 0.006  +5.718 ± 0.019
+      mercury only, distortion fit    +0.011 ± 0.004  +0.007 ± 0.004  +0.037 ± 0.007  +0.185 ± 0.032
+      mercury + neon, distortion fit  +0.015 ± 0.003  -0.005 ± 0.002  -0.004 ± 0.003  -0.002 ± 0.005
+
+BUILDS. 60 spectrometers with all mistakes mixed (mercury + neon, green line correction)
+   setup  build     line width at 546 nm: middle, 9 of 10 below     biggest error at 500, 589, 611 nm: middle, 9 of 10 below
+       1  careful           0.67 nm      0.79 nm                           0.026 nm     0.041 nm
+       1  rushed            0.88 nm      1.09 nm                           0.031 nm     0.065 nm
+       2  careful           0.28 nm      0.32 nm                           0.017 nm     0.030 nm
+       2  rushed            0.38 nm      0.48 nm                           0.038 nm     0.090 nm   (5 lost a lamp line)
+
+PICTURE saved: simulated-spectrum.png

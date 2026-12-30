@@ -11,4 +11,10 @@ __pycache__/
 
 # Editor and system files
 .obsidian/
+.zed/
 .DS_Store
+.pytest_cache/
+
+# Pictures that the scripts make again
+/spectrum.png
+ray_spectrum.png
