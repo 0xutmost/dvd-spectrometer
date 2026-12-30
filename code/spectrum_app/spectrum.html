@@ -1,0 +1,852 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DVD spectrometer</title>
+<!-- One file, no internet needed: open it in a browser on the phone or the PC. Photos never leave the device.
+     Script 1 (id="core") is the maths, tested by test_core.mjs. Script 2 is the screen. -->
+<style>
+/* High contrast: black on white (or white on black), square corners, solid 2px lines, no shadows. */
+:root {
+  color-scheme: light;
+  --surface: #ffffff; --ink: #000000; --soft: #333333; --grid: #c4c4c4; --warn: #ffe14d;
+  --s1: #0050d8; --s2: #c84400; --s3: #008068; --good: #005c0e; --bad: #a80000;
+  --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M0 0h12L6 8z' fill='%23000'/%3E%3C/svg%3E");
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --surface: #000000; --ink: #ffffff; --soft: #d6d6d6; --grid: #484848; --warn: #ffe14d;
+    --s1: #4c9bff; --s2: #f07020; --s3: #00b08c; --good: #5be370; --bad: #ff9a94;
+    --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M0 0h12L6 8z' fill='%23fff'/%3E%3C/svg%3E");
+  }
+}
+* { box-sizing: border-box; border-radius: 0; }
+body { margin: 0; background: var(--surface); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+main, header { max-width: 980px; margin: 0 auto; padding: 0 16px; }
+header { padding-top: 20px; display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; justify-content: space-between; }
+h1 { font-size: 26px; line-height: 1.2; font-weight: 800; margin: 0; } h2 { font-size: 19px; line-height: 1.3; font-weight: 800; margin: 0 0 6px; }
+p { margin: 0 0 12px; } strong { font-weight: 700; } .soft { color: var(--soft); font-size: 15px; }
+nav { position: sticky; top: 0; z-index: 5; background: var(--surface); max-width: 980px; margin: 0 auto; padding: 12px 16px; display: flex; }
+nav button { flex: 1 1 auto; padding: 10px 4px; } nav button + button { margin-left: -2px; }
+nav button[aria-selected="true"] { background: var(--ink); color: var(--surface); forced-color-adjust: none; }
+section { display: none; } section.on { display: block; }
+.card { background: var(--surface); border: 2px solid var(--ink); padding: 16px; margin-bottom: 16px; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 12px; } .row:last-child { margin-bottom: 0; }
+label { font-size: 15px; font-weight: 600; display: flex; flex-direction: column; gap: 4px; }
+label.tick { flex-direction: row; align-items: center; gap: 10px; min-height: 44px; margin-right: 14px; cursor: pointer; } .row > .soft { align-self: center; }
+button, select, input { font: inherit; font-size: 15px; color: var(--ink); background: var(--surface); border: 2px solid var(--ink); padding: 8px 12px; min-height: 44px; max-width: 100%; }
+select, input { font-weight: 500; }
+button { cursor: pointer; font-weight: 700; } button.main { background: var(--ink); color: var(--surface); }
+select { appearance: none; padding-right: 34px; background: var(--surface) var(--arrow) no-repeat right 12px center; text-overflow: ellipsis; }
+input[type="number"] { width: 120px; }
+input[type="checkbox"] { appearance: none; flex: none; min-height: 0; width: 22px; height: 22px; padding: 0; margin: 0; cursor: pointer; } input[type="checkbox"]:checked { background: var(--ink); box-shadow: inset 0 0 0 3px var(--surface); }
+@media (hover: hover) { button:hover { background: var(--ink); color: var(--surface); } button.main:hover { background: var(--surface); color: var(--ink); } }
+@media (max-width: 400px) { nav button { font-size: 14px; padding: 10px 2px; } }
+@media (forced-colors: active) { select, input[type="checkbox"] { appearance: auto; } }
+:focus-visible { outline: 3px solid var(--s1); outline-offset: 2px; position: relative; z-index: 1; }
+.tiles { display: flex; flex-wrap: wrap; gap: 2px; background: var(--ink); border: 2px solid var(--ink); margin: 14px 0; }
+.tile { flex: 1 1 190px; background: var(--surface); padding: 12px; } .tile b { display: block; font-size: 24px; line-height: 1.3; font-weight: 800; }
+.note { display: flex; gap: 12px; align-items: stretch; border: 2px solid var(--ink); background: var(--warn); color: #000; margin: 0 0 12px; font-size: 15px; font-weight: 500; }
+.note::before { content: "!"; flex: none; width: 32px; background: #000; color: var(--warn); font-size: 20px; font-weight: 800; display: flex; align-items: center; justify-content: center; } .note span { padding: 8px 12px 8px 0; }
+.good { color: var(--good); } .bad { color: var(--bad); }
+.scroll { overflow-x: auto; } table { border-collapse: collapse; width: 100%; font-size: 15px; font-variant-numeric: tabular-nums; }
+th { text-align: left; font-weight: 700; border-bottom: 2px solid var(--ink); } td { border-bottom: 1px solid var(--soft); } th, td { padding: 7px 14px 7px 0; white-space: nowrap; }
+td select, td button { min-height: 36px; padding-top: 4px; padding-bottom: 4px; }
+@media (max-width: 560px) { td select { width: 162px; font-size: 14px; padding-left: 8px; padding-right: 24px; background-position: right 7px center; } }
+.chart { position: relative; } .chart canvas { width: 100%; display: block; touch-action: pan-y; }
+.chart .bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center; margin-bottom: 8px; }
+.chart .bar > :first-child { flex: 1 1 200px; } .chart .zoom { display: flex; } .chart .zoom button { min-width: 44px; padding: 4px 12px; } .chart .zoom button + button { margin-left: -2px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 15px; } .legend i { display: inline-block; width: 18px; height: 6px; vertical-align: middle; margin-right: 8px; }
+.tip { position: absolute; pointer-events: none; background: var(--ink); color: var(--surface); padding: 6px 10px; font-size: 14px; display: none; } .tip .soft { color: inherit; font-size: 14px; }
+#preview { width: 100%; background: #000; display: block; margin: 8px 0 12px; border: 2px solid var(--ink); }
+</style>
+</head>
+<body>
+<header><h1>DVD spectrometer</h1><span id="status" class="soft"></span></header>
+<nav role="tablist"></nav>
+<main>
+<section id="photos"></section>
+<section id="calibrate"></section>
+<section id="spectrum"></section>
+<section id="experiments"></section>
+</main>
+<script id="core">
+"use strict";
+// ------------------------------------------------------------ 1. THE INSTRUMENT (from docs/spec-sheet.md)
+const DESIGN = {
+  track: 740,              // nm between two DVD grooves
+  angle: 60,               // degrees: light on the DVD
+  focal: 3.88 / 0.00128,   // phone lens focal length in pixels, for a photo 4096 pixels long
+  bend: 0.02,              // how much a phone lens may distort the edge of a raw photo: about 2 %
+};
+// order = which rainbow, turn = direction of the phone seen from the DVD (degrees), show = part of the spectrum on the charts
+const SETUPS = {
+  1: { name: "Setup 1: whole spectrum, 400 to 700 nm", order: 1, turn: 52.9 - DESIGN.angle, show: [390, 710] },
+  2: { name: "Setup 2: thin lines, 400 to 660 nm", order: 2, turn: 99.5 - DESIGN.angle, show: [390, 675] },
+};
+const RAD = Math.PI / 180;
+// Known lines in air, in nm. Check each one on the NIST Atomic Spectra Database before you publish.
+const MERCURY = [404.656, 435.833, 546.074, 576.960, 579.066];
+const GREEN = 546.074;     // the line used to correct a small turn
+const KNOWN = [
+  ...MERCURY.map(nm => ({ nm, name: "mercury" })),
+  { nm: 410.174, name: "hydrogen" }, { nm: 434.047, name: "hydrogen" },
+  { nm: 486.135, name: "hydrogen" }, { nm: 656.28, name: "hydrogen" },
+  { nm: 588.995, name: "sodium" }, { nm: 589.29, name: "sodium, both lines together" }, { nm: 589.592, name: "sodium" },
+  ...[585.249, 588.190, 594.483, 603.000, 607.434, 609.616, 614.306, 616.359, 621.728, 626.650, 630.479, 633.443,
+    638.299, 640.225, 650.653, 659.895, 667.828, 692.947, 703.241].map(nm => ({ nm, name: "neon" })),
+  { nm: 670.78, name: "lithium" }, { nm: 460.73, name: "strontium" },
+  { nm: 517.27, name: "magnesium (Sun)" }, { nm: 527.0, name: "iron (Sun)" }, { nm: 686.7, name: "oxygen in the air" },
+];
+
+// In setup 2 the third rainbow lies on top of the second one: violet light shows up again at 1.5 times its wavelength.
+const GHOSTS = MERCURY.slice(0, 2).map(nm => ({ nm: 1.5 * nm, name: `a ghost of mercury ${nm} (third rainbow)` }));
+
+// ------------------------------------------------------------ 2. READ A PHOTO
+// A DNG is a TIFF file: a chain of "folders" with numbered tags. The raw picture has tag 262 = 32803.
+function readDNG(buffer) {
+  const view = new DataView(buffer), mark = view.getUint16(0);
+  if (mark !== 0x4949 && mark !== 0x4d4d) throw new Error("This is not a DNG file.");
+  const little = mark === 0x4949, u16 = p => view.getUint16(p, little), u32 = p => view.getUint32(p, little);
+  const size = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 9: 4, 10: 8, 11: 4, 12: 8, 13: 4 };
+  function values(entry) {
+    const type = u16(entry + 2), count = u32(entry + 4), bytes = (size[type] || 1) * count;
+    const at = bytes > 4 ? u32(entry + 8) : entry + 8, out = [];
+    for (let i = 0; i < count; i++) {
+      const p = at + i * (size[type] || 1);
+      out.push(type === 3 ? u16(p) : type === 4 || type === 13 ? u32(p) : type === 5 ? u32(p) / u32(p + 4)
+        : type === 9 ? view.getInt32(p, little) : type === 10 ? view.getInt32(p, little) / view.getInt32(p + 4, little)
+        : type === 11 ? view.getFloat32(p, little) : type === 12 ? view.getFloat64(p, little) : view.getUint8(p));
+    }
+    return out;
+  }
+  const todo = [u32(4)], seen = new Set(), all = {};
+  let raw = null;
+  while (todo.length) {
+    const start = todo.shift();
+    if (!start || seen.has(start) || start + 2 > buffer.byteLength) continue;
+    seen.add(start);
+    const folder = {}, n = u16(start);
+    for (let i = 0; i < n; i++) {
+      const entry = start + 2 + 12 * i, tag = u16(entry);
+      if ([254, 256, 257, 258, 259, 262, 273, 277, 278, 279, 271, 272, 330, 33421, 33422, 33434, 34665, 34855, 37386, 50714, 50717].includes(tag)) folder[tag] = values(entry);
+    }
+    todo.push(...(folder[330] || []), ...(folder[34665] || []), u32(start + 2 + 12 * n));
+    for (const t in folder) all[t] ??= folder[t];
+    if (folder[262]?.[0] === 32803 && (!raw || folder[256][0] > raw[256][0])) raw = folder;
+  }
+  if (!raw) throw new Error("No raw picture found in this DNG.");
+  if (raw[259][0] !== 1 || raw[258][0] !== 16)
+    throw new Error(`This DNG is packed (compression ${raw[259][0]}, ${raw[258][0]} bits). The app reads only plain 16-bit DNGs, so open it with rawpy in Python.`);
+  const w = raw[256][0], h = raw[257][0], data = new Uint16Array(w * h);
+  let to = 0;
+  raw[273].forEach((from, strip) => {
+    const count = Math.min(raw[279][strip] / 2, data.length - to);
+    if (little && from % 2 === 0) data.set(new Uint16Array(buffer, from, count), to);
+    else for (let i = 0; i < count; i++) data[to + i] = u16(from + 2 * i);
+    to += count;
+  });
+  const black = raw[50714] || [0], text = t => (all[t] || []).slice(0, -1).map(c => String.fromCharCode(c)).join("");
+  return {
+    kind: "raw", w, h, data, colours: (raw[33422] || [0, 1, 1, 2]).slice(0, 4),     // 0 red, 1 green, 2 blue
+    black: [0, 1, 2, 3].map(i => black[i % black.length]), white: raw[50717]?.[0] ?? 65535,
+    seconds: all[33434]?.[0], iso: all[34855]?.[0], camera: `${text(271)} ${text(272)}`.trim(),
+  };
+}
+
+// A normal photo (JPEG/PNG): undo the usual brightness curve. Line places are fine, heights are not exact.
+function fromPixels(rgba, w, h) {
+  const curve = Array.from({ length: 256 }, (_, i) => { const v = i / 255; return 1000 * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); });
+  const data = new Float32Array(w * h * 3);
+  for (let i = 0; i < w * h; i++) for (let c = 0; c < 3; c++) data[3 * i + c] = curve[rgba[4 * i + c]];
+  return { kind: "photo", w, h, data, black: [0, 0, 0, 0], white: 1000 };
+}
+
+// ------------------------------------------------------------ 3. PHOTO -> CURVE
+// Visit pixels of one row (or column if the colours run up-down): f(place, colour, value, too bright?)
+function eachPixel(photo, upright, row, f) {
+  const n = upright ? photo.h : photo.w;
+  for (let p = 0; p < n; p++) {
+    const x = upright ? row : p, y = upright ? p : row, i = y * photo.w + x;
+    if (photo.kind === "raw") {
+      const cell = (y % 2) * 2 + (x % 2), v = photo.data[i];
+      f(p, photo.colours[cell], v - photo.black[cell], v >= 0.98 * photo.white);
+    } else for (let c = 0; c < 3; c++) f(p, c, photo.data[3 * i + c], photo.data[3 * i + c] >= 0.98 * photo.white);
+  }
+}
+
+// Which rows hold the spectrum? The middle half of the bright rows: lines are straightest there.
+function findBand(photo, upright) {
+  const rows = upright ? photo.w : photo.h, light = new Float64Array(rows);
+  for (let r = 0; r < rows; r++) eachPixel(photo, upright, r, (p, c, v) => { light[r] += v; });
+  const smooth = light.map((_, r) => { let s = 0, n = 0; for (let k = -4; k <= 4; k++) if (light[r + k] !== undefined) { s += light[r + k]; n++; } return s / n; });
+  const dark = [...smooth].sort((a, b) => a - b)[Math.floor(rows / 5)], top = smooth.indexOf(Math.max(...smooth));
+  const limit = dark + 0.5 * (smooth[top] - dark);
+  let from = top, to = top;
+  while (from > 0 && smooth[from - 1] > limit) from--;
+  while (to < rows - 1 && smooth[to + 1] > limit) to++;
+  const quarter = Math.floor((to - from) / 4);
+  return [from + quarter, to - quarter];
+}
+
+// Average the rows of the band. Every colour stays apart; a place without that colour is NaN.
+function photoToCurve(photo, upright, band) {
+  const n = upright ? photo.h : photo.w, sum = [0, 1, 2].map(() => new Float64Array(n)), count = [0, 1, 2].map(() => new Uint16Array(n));
+  const bright = new Uint8Array(n);
+  for (let r = band[0]; r <= band[1]; r++) eachPixel(photo, upright, r, (p, c, v, over) => { sum[c][p] += v; count[c][p]++; if (over) bright[p] = 1; });
+  return { rgb: sum.map((s, c) => s.map((v, p) => count[c][p] ? v / count[c][p] : NaN)), bright };
+}
+
+// Average several photos and subtract the average dark photo.
+function average(curves, dark) {
+  const n = curves[0].bright.length;
+  const mean = list => [0, 1, 2].map(c => new Float64Array(n).map((_, p) => list.reduce((s, k) => s + k.rgb[c][p], 0) / list.length));
+  const rgb = mean(curves), base = dark?.length ? mean(dark) : null;
+  if (base) rgb.forEach((curve, c) => curve.forEach((_, p) => { curve[p] -= base[c][p]; }));
+  return { rgb, bright: new Uint8Array(n).map((_, p) => curves.some(k => k.bright[p]) ? 1 : 0) };
+}
+
+// One curve for looking at: red + green + blue, with the empty places filled from the neighbours.
+function total(curve) {
+  const fill = v => v.map((x, p) => {
+    if (!Number.isNaN(x)) return x;
+    const near = [v[p - 1], v[p + 1]].filter(y => y !== undefined && !Number.isNaN(y));
+    return near.length ? near.reduce((a, b) => a + b) / near.length : 0;
+  });
+  const [r, g, b] = curve.rgb.map(fill);
+  return r.map((v, p) => v + g[p] + b[p]);
+}
+
+// ------------------------------------------------------------ 4. FITTING
+function solve(matrix, right) {                    // Gauss elimination; right may have several columns
+  const n = matrix.length, a = matrix.map((row, i) => [...row, ...right[i]]);
+  for (let i = 0; i < n; i++) {
+    let best = i;
+    for (let k = i + 1; k < n; k++) if (Math.abs(a[k][i]) > Math.abs(a[best][i])) best = k;
+    [a[i], a[best]] = [a[best], a[i]];
+    if (Math.abs(a[i][i]) < 1e-300) return null;
+    for (let k = 0; k < n; k++) if (k !== i) {
+      const f = a[k][i] / a[i][i];
+      for (let j = i; j < a[i].length; j++) a[k][j] -= f * a[i][j];
+    }
+  }
+  return a.map((row, i) => row.slice(n).map(v => v / row[i]));
+}
+
+// Least squares (Levenberg-Marquardt). `misses(p)` = the list of (data - model) / error.
+function leastSquares(misses, start, steps, rounds = 60) {
+  let p = [...start], r = misses(p), cost = r.reduce((s, v) => s + v * v, 0), damp = 1e-3, normal = null;
+  for (let round = 0; round < rounds; round++) {
+    const J = p.map((v, k) => { const q = [...p]; q[k] += steps[k]; const up = misses(q); return up.map((u, i) => (u - r[i]) / steps[k]); });
+    normal = J.map(a => J.map(b => a.reduce((s, v, i) => s + v * b[i], 0)));
+    const slope = J.map(a => [-a.reduce((s, v, i) => s + v * r[i], 0)]);
+    let moved = false;
+    for (let attempt = 0; attempt < 12 && !moved; attempt++) {
+      const step = solve(normal.map((row, i) => row.map((v, j) => i === j ? v * (1 + damp) : v)), slope);
+      const q = step && p.map((v, k) => v + step[k][0]), rq = q && misses(q), cq = rq ? rq.reduce((s, v) => s + v * v, 0) : NaN;
+      if (cq <= cost) { moved = cost - cq > 1e-12 * cost; p = q; r = rq; cost = cq; damp /= 5; if (!moved) attempt = 99; } else damp *= 5;
+    }
+    if (!moved) break;
+  }
+  return { p, cost, cov: solve(normal, p.map((_, i) => p.map((_, j) => +(i === j)))), free: r.length - p.length };
+}
+
+// Fit one line: all three colours share the same centre and width, each has its own height and floor.
+// Only real pixels are used, never filled-in ones.
+function fitLine(curve, near, halfWidth) {
+  const sign = curve.dip ? -1 : 1, reach = Math.max(4, Math.round(2.6 * halfWidth)), sets = [];
+  for (const v of curve.rgb) {
+    const xs = [], ys = [];
+    for (let p = Math.round(near) - reach; p <= Math.round(near) + reach; p++) if (p >= 0 && p < v.length && !Number.isNaN(v[p])) { xs.push(p - near); ys.push(sign * v[p]); }
+    if (xs.length > 4) sets.push({ xs, ys, noise: ys.map(y => Math.sqrt(Math.abs(y) + 3)) });
+  }
+  let heights = [];
+  const misses = ([centre, sigma]) => {
+    const out = []; heights = [];
+    for (const { xs, ys, noise } of sets) {        // height, floor and slope of the floor: a straight solve
+      const cols = xs.map(x => [Math.exp(-((x - centre) ** 2) / (2 * sigma * sigma)), 1, x / reach]);
+      const A = [0, 1, 2].map(i => [0, 1, 2].map(j => cols.reduce((s, c, k) => s + c[i] * c[j] / noise[k] ** 2, 0)));
+      const best = solve(A, [0, 1, 2].map(i => [cols.reduce((s, c, k) => s + c[i] * ys[k] / noise[k] ** 2, 0)])) || [[0], [0], [0]];
+      heights.push(best[0][0]);
+      cols.forEach((c, k) => out.push((ys[k] - c[0] * best[0][0] - c[1] * best[1][0] - c[2] * best[2][0]) / noise[k]));
+    }
+    return out;
+  };
+  const fit = leastSquares(misses, [0, Math.max(0.7, halfWidth / 1.18)], [1e-3, 1e-3]);
+  const free = fit.free - 3 * sets.length, scale = Math.sqrt(fit.cost / Math.max(1, free));
+  misses(fit.p);
+  const height = heights.reduce((s, v) => s + v, 0), sigma = Math.abs(fit.p[1]);
+  if (!fit.cov || !(height > 0) || Math.abs(fit.p[0]) > reach || sigma > reach) return null;
+  return { pixel: near + fit.p[0], error: Math.max(0.005, scale * Math.sqrt(Math.abs(fit.cov[0][0]))), width: 2.355 * sigma,
+           widthError: 2.355 * scale * Math.sqrt(Math.abs(fit.cov[1][1])), height };
+}
+
+// Find all lines that stand clearly above their surroundings (or below, for dark lines in daylight).
+function findLines(curve, { dips = false, sensitivity = 1 } = {}) {
+  const bright = total(curve), n = bright.length, max = Math.max(...bright);
+  const steps = [...bright].slice(1).map((v, i) => Math.abs(v - bright[i])).sort((a, b) => a - b);
+  const noise = steps[Math.floor(n / 2)] / 0.95 + 1e-9, limit = Math.max(8 * noise, 0.012 * max) / sensitivity;
+  const v = dips ? bright.map(x => -x) : bright, found = [];
+  for (let p = 3; p < n - 3; p++) {
+    if (!(v[p] >= v[p - 1] && v[p] > v[p + 1] && v[p] >= v[p - 2] && v[p] >= v[p + 2])) continue;
+    if (dips && bright[p] < 0.02 * max && Math.max(...bright.slice(Math.max(0, p - 40), p + 40)) < 0.05 * max) continue;
+    let left = v[p], right = v[p];                 // how deep are the valleys on both sides?
+    for (let k = p; k >= Math.max(0, p - 60) && v[k] <= v[p]; k--) left = Math.min(left, v[k]);
+    for (let k = p; k <= Math.min(n - 1, p + 60) && v[k] <= v[p]; k++) right = Math.min(right, v[k]);
+    const stands = v[p] - Math.max(left, right);
+    if (stands < limit) continue;
+    let a = p, b = p; const half = v[p] - stands / 2;
+    while (a > 0 && v[a] > half) a--;
+    while (b < n - 1 && v[b] > half) b++;
+    const line = fitLine({ ...curve, dip: dips }, p, Math.max(1, (b - a - 1) / 2));
+    if (!line) continue;
+    line.stands = stands;
+    line.bright = curve.bright.slice(Math.max(0, p - 3), p + 4).some(Boolean);
+    if (!found.some(o => Math.abs(o.pixel - line.pixel) < 1.5)) found.push(line);
+  }
+  return found;
+}
+
+// ------------------------------------------------------------ 5. PIXELS -> NANOMETRES
+// The grating equation: nm = groove distance / order * ( sin(atan(place / F) + phone angle) + light )
+// Unknowns: focal length F in pixels, phone angle, light, and how much the phone lens bends the edge of the photo.
+const focalFor = middle => DESIGN.focal * (2 * middle + 1) / 4096;               // smaller photos have bigger pixels
+const step = cal => DESIGN.track / SETUPS[cal.setup || 1].order;
+function waveOf(cal, pixel) {
+  const seen = cal.flip * (pixel - (cal.shift || 0) - cal.middle), place = seen * (1 - (cal.p[3] || 0) * (seen / cal.middle) ** 2);
+  return step(cal) * (Math.sin(Math.atan(place / cal.p[0]) + cal.p[1]) + cal.p[2]);
+}
+function pixelOf(cal, nm) {
+  const place = cal.p[0] * Math.tan(Math.asin(nm / step(cal) - cal.p[2]) - cal.p[1]); let seen = place;
+  for (let i = 0; i < 10; i++) seen = place / (1 - (cal.p[3] || 0) * (seen / cal.middle) ** 2);
+  return cal.middle + (cal.shift || 0) + cal.flip * seen;
+}
+const nmPerPixel = (cal, pixel) => Math.abs(waveOf(cal, pixel + 0.5) - waveOf(cal, pixel - 0.5));
+
+// After a knock: turn the phone in the formula until the green line is right again.
+function correctTurn(cal, greenPixel) {
+  const seen = cal.flip * (greenPixel - cal.middle), place = seen * (1 - (cal.p[3] || 0) * (seen / cal.middle) ** 2), p = [...cal.p];
+  p[1] = Math.asin(GREEN / step(cal) - cal.p[2]) - Math.atan(place / cal.p[0]);
+  return { ...cal, p, shift: 0, turned: (cal.turned || 0) + p[1] - cal.p[1] };
+}
+
+// pairs: [{pixel, error, nm}]. The hidden line must not be in here.
+// The lens bend starts with "0 ± 2 %", as if it was measured. So a few lines are enough, and the errors stay honest.
+const STEPS = [0.5, 1e-6, 1e-6, 1e-5];
+function calibrate(pairs, middle, flip, setup = 1) {
+  const start = [...(pairs.start || [focalFor(middle), SETUPS[setup].turn * RAD, Math.sin(DESIGN.angle * RAD)]), 0].slice(0, 4), base = { middle, flip, setup };
+  const errors = pairs.map(k => Math.max(k.error, 0.02) * nmPerPixel({ ...base, p: start }, k.pixel));
+  const fit = leastSquares(p => [...pairs.map((k, i) => (k.nm - waveOf({ ...base, p }, k.pixel)) / errors[i]), p[3] / DESIGN.bend], start, STEPS, 200);
+  const cal = { ...base, p: fit.p, shift: 0, free: pairs.length - 3 };
+  const worse = cal.free > 0 ? Math.max(1, fit.cost / cal.free) : 1;             // honest: bad fits get bigger errors
+  cal.cov = (fit.cov || []).map(row => row.map(v => v * worse));
+  cal.misses = pairs.map(k => waveOf(cal, k.pixel) - k.nm);
+  cal.rms = cal.free > 0 ? Math.sqrt(cal.misses.reduce((s, v) => s + v * v, 0) / cal.free) : NaN;
+  cal.range = [Math.min(...pairs.map(k => k.nm)), Math.max(...pairs.map(k => k.nm))];
+  return cal;
+}
+
+// Error of one wavelength = error of the calibration there + error of the line's own centre.
+function waveError(cal, pixel, pixelError = 0) {
+  const here = waveOf(cal, pixel), slope = cal.p.map((_, k) => { const p = [...cal.p]; p[k] += STEPS[k]; return (waveOf({ ...cal, p }, pixel) - here) / STEPS[k]; });
+  let square = (pixelError * nmPerPixel(cal, pixel)) ** 2;
+  slope.forEach((a, i) => slope.forEach((b, j) => { square += a * b * (cal.cov[i]?.[j] || 0); }));
+  return Math.sqrt(Math.max(0, square));
+}
+
+// Recognise the five mercury lines: slide the predicted pattern over the found lines.
+function matchMercury(lines, pixels, setup = 1) {
+  const middle = (pixels - 1) / 2, light = Math.sin(DESIGN.angle * RAD), focal = focalFor(middle), aim = SETUPS[setup].turn * RAD, tries = [];
+  const strong = [...lines].sort((a, b) => b.stands - a.stands).slice(0, 25), top = Math.max(...strong.map(l => l.stands));
+  for (const flip of [1, -1]) for (let f = 0.95; f < 1.051; f += 0.01) for (let turn = -0.14; turn <= 0.14; turn += 0.0005) {
+    const cal = { middle, flip, setup, p: [focal * f, aim + turn, light] };
+    let score = 0; const pairs = [];
+    for (const nm of MERCURY) {
+      const at = pixelOf(cal, nm); let best = null;
+      for (const l of strong) if (Math.abs(l.pixel - at) < 6 && (!best || Math.abs(l.pixel - at) < Math.abs(best.pixel - at))) best = l;
+      if (!best || pairs.some(k => k.pixel === best.pixel)) continue;
+      pairs.push({ pixel: best.pixel, error: best.error, nm, line: best });
+      score += (1 - Math.abs(best.pixel - at) / 8) * (0.5 + Math.sqrt(best.stands / top));
+    }
+    if (pairs.length >= 4) tries.push({ score, pairs, flip, start: cal.p });
+  }
+  tries.sort((a, b) => b.score - a.score);
+  let best = null; const seen = new Set();
+  for (const t of tries) {
+    const key = t.flip + t.pairs.map(k => k.pixel.toFixed(1) + k.nm).join();
+    if (seen.has(key)) continue;
+    seen.add(key); if (seen.size > 40) break;
+    t.pairs.start = t.start;
+    const cal = calibrate(t.pairs, middle, t.flip, setup), off = Math.abs(cal.p[0] / focal - 1) + 3 * Math.abs(cal.p[2] - light);
+    const quality = t.score - 4 * Math.min(1, (cal.rms || 0) / 0.5) - 6 * Math.max(0, off - 0.25);
+    if (!best || quality > best.quality) best = { quality, pairs: t.pairs, flip: t.flip, cal };
+  }
+  if (best) for (const nm of MERCURY) if (!best.pairs.some(k => k.nm === nm)) {           // a missing line: now the fit knows better where it must be
+    const at = pixelOf(best.cal, nm), reach = Math.min(30, Math.max(6, 3 * waveError(best.cal, at) / nmPerPixel(best.cal, at)));
+    const line = lines.filter(l => Math.abs(l.pixel - at) < reach && !best.pairs.some(k => k.pixel === l.pixel)).sort((a, b) => b.stands - a.stands)[0];
+    if (line) best.pairs.push({ pixel: line.pixel, error: line.error, nm, line });
+  }
+  return best;
+}
+
+// ------------------------------------------------------------ 6. WHAT THE CURVE MEANS
+const hotBody = (nm, kelvin) => 1 / (nm ** 5 * (Math.exp(1.438777e7 / (nm * kelvin)) - 1));
+
+// How well the instrument sees each colour: a lamp with a known spectrum, measured / true.
+function sensitivity(brightness, cal, kelvin) {
+  const s = brightness.map((v, p) => v / hotBody(waveOf(cal, p), kelvin)), max = Math.max(...s.filter((v, p) => { const w = waveOf(cal, p); return w > 420 && w < 680; }));
+  return s.map(v => v / max);
+}
+
+// Middle of a wide peak (LED): the balance point of everything above half of its height.
+function widePeak(nms, bright) {
+  const inside = nms.map((w, p) => p).filter(p => nms[p] > 410 && nms[p] < 690 && Number.isFinite(bright[p])), top = inside.reduce((a, p) => bright[p] > bright[a] ? p : a, inside[0]);
+  let a = top, b = top; const half = bright[top] / 2;
+  while (bright[a - 1] > half) a--;
+  while (bright[b + 1] > half) b++;
+  let sum = 0, weight = 0;
+  for (let p = a; p <= b; p++) { sum += nms[p] * (bright[p] - half); weight += bright[p] - half; }
+  return { wave: sum / weight, width: Math.abs(nms[b] - nms[a]) };
+}
+
+// Absorbance: how much of each colour a liquid takes away. 1 = only a tenth gets through.
+const absorbance = (sample, clear, floor) => sample.map((v, p) => clear[p] > floor && v > 0 ? -Math.log10(v / clear[p]) : NaN);
+
+// Straight line y = a + b x with errors for a and b (from the scatter of the points).
+function straightLine(points) {
+  const n = points.length, mx = points.reduce((s, q) => s + q.x, 0) / n, my = points.reduce((s, q) => s + q.y, 0) / n;
+  const sxx = points.reduce((s, q) => s + (q.x - mx) ** 2, 0), b = points.reduce((s, q) => s + (q.x - mx) * (q.y - my), 0) / sxx, a = my - b * mx;
+  const scatter = n > 2 ? Math.sqrt(points.reduce((s, q) => s + (q.y - a - b * q.x) ** 2, 0) / (n - 2)) : NaN;
+  return { a, b, da: scatter * Math.sqrt(1 / n + mx * mx / sxx), db: scatter / Math.sqrt(sxx), scatter };
+}
+</script>
+<script>
+"use strict";
+// ------------------------------------------------------------ 1. SMALL HELPERS
+const $ = id => document.getElementById(id);
+function h(tag, props = {}, ...children) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) k.startsWith("on") ? e.addEventListener(k.slice(2), v) : k in e && k !== "list" ? e[k] = v : e.setAttribute(k, v);
+  e.append(...children.flat().filter(c => c !== null && c !== undefined && c !== false));
+  return e;
+}
+const button = (text, click, main) => h("button", { type: "button", className: main ? "main" : "", onclick: click }, text);
+const note = text => h("p", { className: "note" }, h("span", {}, text));
+const table = (head, rows) => h("div", { className: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, head.map(t => h("th", {}, t)))),
+  h("tbody", {}, rows.map(r => h("tr", {}, r.map(c => h("td", {}, c)))))));
+const tile = (name, value, more = "", mood = "") => h("div", { className: "tile" }, h("span", { className: "soft" }, name), h("b", { className: mood }, value), h("span", { className: "soft" }, more));
+const nm = (v, digits = 2) => v.toFixed(digits) + " nm";
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+function download(name, content, type) {
+  const a = h("a", { href: URL.createObjectURL(content instanceof Blob ? content : new Blob([content], { type })), download: name });
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+const fileName = text => text.trim().replace(/[^\p{L}\p{N}.-]+/gu, "_") || "spectrum";
+
+// ------------------------------------------------------------ 2. WHAT THE APP REMEMBERS
+const S = {
+  dark: [], light: [], name: "", first: null, info: null, simulated: false,     // the photos of now
+  mode: 1,                                                                       // setup 1 or 2 of the instrument
+  upright: false, band: null, setup: null,                                       // where the spectrum is on the photo, and for which kind of photo
+  curve: null, frames: [], lines: [], pairs: {}, hidden: GREEN,                   // what came out of them
+  cal: null, bulb: null,                                                         // calibration, brightness correction
+  kept: [], experiments: { slit: [], led: [], dye: [] },
+};
+const SAVED = ["mode", "upright", "band", "setup", "cal", "bulb", "kept", "experiments"];
+const pack = () => JSON.stringify(Object.fromEntries(SAVED.map(k => [k, S[k]])), (k, v) => ArrayBuffer.isView(v) ? Array.from(v, x => +x.toPrecision(6)) : v);
+let forgets = false;                                 // true = this browser can't save (full, private window, opened from a chat app)
+function remember() { try { localStorage.setItem("spectrometer", pack()); forgets = false; } catch { forgets = true; } }
+function restore(text) { const d = JSON.parse(text); for (const k of SAVED) if (d[k] != null) S[k] = d[k]; }
+
+// ------------------------------------------------------------ 3. CHART (zoom: wheel or two fingers, move: drag)
+function rainbow(w) {                               // rough screen colour of a wavelength, only for the strip under the axis
+  const t = (a, b) => Math.min(1, Math.max(0, (w - a) / (b - a)));
+  const r = w < 440 ? 0.6 * (1 - t(400, 440)) : t(510, 580), g = w < 500 ? t(440, 490) : 1 - t(580, 645), b = 1 - t(490, 510), dim = Math.min(0.3 + 0.7 * t(385, 420), 0.3 + 0.7 * (1 - t(680, 720)));
+  return `rgb(${[r, g, b].map(v => Math.round(255 * dim * v)).join()})`;
+}
+function niceSteps(from, to, count) {
+  const rough = (to - from) / count, ten = 10 ** Math.floor(Math.log10(rough)), step = [1, 2, 5, 10].find(k => k * ten >= rough) * ten, out = [];
+  for (let v = Math.ceil(from / step) * step; v <= to + 1e-9 * step; v += step) out.push(+v.toPrecision(12));
+  return out;
+}
+function chart(spec) {
+  const canvas = h("canvas", { tabIndex: 0, role: "img" }), tip = h("div", { className: "tip" }), full = [...spec.x], view = [...spec.x];
+  canvas.setAttribute("aria-label", spec.title + ". The numbers are in the table below.");
+  const zoom = (factor, at = (view[0] + view[1]) / 2) => {
+    const span = Math.min(full[1] - full[0], (view[1] - view[0]) * factor), share = (at - view[0]) / (view[1] - view[0]);
+    view[0] = Math.max(full[0], Math.min(full[1] - span, at - share * span)); view[1] = view[0] + span; draw();
+  };
+  const legend = spec.lines.length > 1 ? h("div", { className: "legend" }, spec.lines.map(l => h("span", {}, h("i", { style: `background:${css(l.color)}` }), l.name))) : h("span");
+  const box = h("div", { className: "chart" }, h("div", { className: "bar" }, h("div", {}, h("strong", {}, spec.title), legend),
+    spec.fixed ? null : h("div", { className: "zoom" }, button("−", () => zoom(1.6)), button("+", () => zoom(0.6)), button("All", () => { view[0] = full[0]; view[1] = full[1]; draw(); }))), canvas, tip);
+  let W = 0, H = 0; const M = { l: 62, r: 14, t: 30, b: spec.strip ? 62 : 50 };
+  let cursor = null, toX, fromX, toY;
+  function draw() {
+    W = canvas.clientWidth; if (!W) return;
+    H = W < 560 ? 280 : 360; canvas.style.height = H + "px";
+    const k = devicePixelRatio || 1, g = canvas.getContext("2d"); canvas.width = Math.round(canvas.getBoundingClientRect().width * k); canvas.height = Math.round(H * k); g.scale(k, k);
+    const snap = v => Math.round(v * k) / k, thin = Math.max(1, Math.round(k)) / k, thick = Math.max(1, Math.round(2 * k)) / k;     // whole screen pixels, so straight lines have hard edges
+    const across = (y, x1, x2, size) => g.fillRect(snap(x1), snap(y), snap(x2) - snap(x1), size), down = (x, y1, y2, size) => g.fillRect(snap(x), snap(y1), size, snap(y2) - snap(y1));
+    g.fillStyle = css("--surface"); g.fillRect(0, 0, W + 1, H + 1); g.font = "500 13px system-ui, sans-serif";
+    let lo = spec.zero === false ? Infinity : 0, hi = -Infinity;
+    for (const l of spec.lines) for (let i = 0; i < l.xs.length; i++) if (l.xs[i] >= view[0] && l.xs[i] <= view[1] && Number.isFinite(l.ys[i])) { hi = Math.max(hi, l.ys[i]); lo = Math.min(lo, l.ys[i]); }
+    for (const q of spec.points || []) { hi = Math.max(hi, q.y + (q.dy || 0)); lo = Math.min(lo, q.y - (q.dy || 0)); }
+    if (spec.zero !== false) lo = Math.max(lo, -0.05 * hi);
+    if (!(hi > lo)) { hi = 1; lo = 0; }
+    hi += 0.12 * (hi - lo);
+    toX = x => M.l + (x - view[0]) / (view[1] - view[0]) * (W - M.l - M.r); fromX = px => view[0] + (px - M.l) / (W - M.l - M.r) * (view[1] - view[0]);
+    toY = y => H - M.b - (y - lo) / (hi - lo) * (H - M.t - M.b);
+    const left = M.l, right = W - M.r, floor = H - M.b, ink = css("--ink");
+    g.textAlign = "right"; g.textBaseline = "middle";
+    const digitsFor = steps => steps.length < 2 ? 0 : Math.max(0, Math.min(6, -Math.floor(Math.log10(steps[1] - steps[0]) + 1e-9)));
+    const ySteps = niceSteps(lo, hi, 5), digits = digitsFor(ySteps), xSteps = niceSteps(view[0], view[1], W < 560 ? 5 : 10), xDigits = digitsFor(xSteps);
+    for (const y of ySteps) { const p = toY(y); g.fillStyle = css("--grid"); across(p, left, right, thin); g.fillStyle = ink; across(p, left - 6, left, thin); g.fillText(y.toFixed(digits), left - 10, p); }
+    g.textAlign = "center"; g.textBaseline = "top"; const under = floor + (spec.strip ? 12 : 0);
+    if (spec.strip) for (let p = snap(left); p < right; p += 1 / k) { g.fillStyle = rainbow(fromX(p)); g.fillRect(p, snap(floor) + thick, 1 / k, 10); }
+    g.fillStyle = ink;
+    for (const x of xSteps) { down(toX(x), under, under + 6, thin); g.fillText(x.toFixed(xDigits), toX(x), under + 9); }
+    g.font = "700 13px system-ui, sans-serif"; g.fillText(spec.xLabel, (left + right) / 2, under + 28); g.textAlign = "left"; g.fillText(spec.yLabel, 2, 4);
+    g.save(); g.beginPath(); g.rect(snap(left), 0, right - snap(left), snap(floor) + thick); g.clip();
+    for (const l of spec.lines) {
+      g.strokeStyle = css(l.color); g.lineWidth = 2; g.lineJoin = "miter"; g.miterLimit = 3; g.setLineDash(l.dash || []); g.beginPath(); let pen = false;
+      for (let i = 0; i < l.xs.length; i++) { if (!Number.isFinite(l.ys[i])) { pen = false; continue; } const x = toX(l.xs[i]), y = toY(l.ys[i]); pen ? g.lineTo(x, y) : g.moveTo(x, y); pen = true; }
+      g.stroke(); g.setLineDash([]);
+    }
+    g.fillStyle = ink; across(floor, left, right, thick); down(left, M.t, floor + thick, thick);
+    for (const q of spec.points || []) {               // square points; an error bar shows when it is bigger than the point
+      const x = toX(q.x), y = toY(q.y), top = toY(q.y + (q.dy || 0)), low = toY(q.y - (q.dy || 0));
+      g.fillStyle = css("--surface"); g.fillRect(snap(x - 7), snap(y - 7), 14, 14); g.fillStyle = css("--s1");
+      if (low - y > 7) { down(x - thick / 2, top, low, thick); across(top, x - 6, x + 6, thick); across(low, x - 6, x + 6, thick); }
+      g.fillRect(snap(x - 5), snap(y - 5), 10, 10);
+    }
+    const used = []; g.fillStyle = ink; g.strokeStyle = css("--surface"); g.lineWidth = 4; g.lineJoin = "miter"; g.miterLimit = 2; g.textAlign = "center"; g.textBaseline = "bottom";
+    for (const m of [...(spec.marks || [])].sort((a, b) => b.size - a.size)) {         // strongest lines get their label first
+      const x = toX(m.x), wide = g.measureText(m.text).width / 2 + 5; if (x < M.l || x > W - M.r || used.some(u => Math.abs(u.x - x) < u.wide + wide)) continue;
+      let high = m.y; for (const l of spec.lines) for (let i = 0; i < l.xs.length; i++) if (l.ys[i] > high && Math.abs(toX(l.xs[i]) - x) < wide) high = l.ys[i];     // stay above every curve here
+      const at = [m.text, Math.max(M.l + wide, Math.min(W - M.r - wide, x)), Math.max(M.t + 14, toY(high) - 6)]; used.push({ x, wide }); g.strokeText(...at); g.fillText(...at);
+    }
+    if (cursor !== null) { g.fillStyle = ink; down(toX(cursor), M.t, floor, thin); }
+    g.restore();
+  }
+  function point(px) {                               // show the numbers under the finger or mouse
+    const near = (list, get) => { let best = -1; for (let i = 0; i < list.length; i++) if (best < 0 || Math.abs(get(list[i]) - x) < Math.abs(get(list[best]) - x)) best = i; return best; };
+    const x = Math.max(view[0], Math.min(view[1], fromX(px))), rows = [];
+    if (spec.points?.length) { const q = spec.points[near(spec.points, p => p.x)]; cursor = q.x; rows.push([+q.y.toPrecision(4), q.name || spec.yLabel]); }
+    else for (const l of spec.lines) { const i = near(l.xs, v => v); cursor ??= l.xs[i]; if (l === spec.lines[0]) cursor = l.xs[i]; if (Number.isFinite(l.ys[i])) rows.push([+l.ys[i].toPrecision(4), l.name]); }
+    draw(); tip.replaceChildren(h("div", { className: "soft" }, `${+cursor.toFixed(2)} ${spec.xUnit || ""}`), ...rows.map(r => h("div", {}, h("strong", {}, String(r[0])), " " + r[1])));
+    tip.style.display = "block";                        // on the other side of the chart, so it never hides the peak you point at
+    tip.style.left = Math.max(0, toX(cursor) > (M.l + W - M.r) / 2 ? M.l + 10 : W - M.r - tip.offsetWidth) + "px"; tip.style.top = canvas.offsetTop + M.t + "px";
+  }
+  const fingers = new Map(); let pinch = 0;
+  canvas.addEventListener("pointerdown", e => { fingers.set(e.pointerId, e.offsetX); canvas.setPointerCapture(e.pointerId); pinch = 0; point(e.offsetX); });
+  canvas.addEventListener("pointermove", e => {
+    if (!toX) return;
+    const before = fingers.get(e.pointerId); if (before !== undefined) fingers.set(e.pointerId, e.offsetX);
+    if (fingers.size === 2) { const [a, b] = [...fingers.values()], wide = Math.max(20, Math.abs(a - b)); if (pinch) zoom(pinch / wide, fromX((a + b) / 2)); pinch = wide; return; }
+    if (before !== undefined && view[1] - view[0] < full[1] - full[0] - 1e-9) {
+      const d = Math.max(full[0] - view[0], Math.min(full[1] - view[1], fromX(before) - fromX(e.offsetX))); view[0] += d; view[1] += d;
+    }
+    point(e.offsetX);
+  });
+  const up = e => { fingers.delete(e.pointerId); pinch = 0; }; canvas.addEventListener("pointerup", up); canvas.addEventListener("pointercancel", up);
+  canvas.addEventListener("pointerleave", () => { cursor = null; tip.style.display = "none"; draw(); });
+  if (!spec.fixed) canvas.addEventListener("wheel", e => { e.preventDefault(); zoom(e.deltaY > 0 ? 1.25 : 0.8, fromX(e.offsetX)); }, { passive: false });
+  canvas.addEventListener("keydown", e => { const d = { ArrowLeft: -4, ArrowRight: 4 }[e.key]; if (d) { e.preventDefault(); point(toX(cursor ?? (view[0] + view[1]) / 2) + d); } });
+  new ResizeObserver(draw).observe(canvas);
+  box.picture = () => {                              // for the PNG: the curve with its title and names on top
+    cursor = null; draw();
+    const k = devicePixelRatio || 1, top = 30 + (spec.lines.length > 1 ? 20 * spec.lines.length : 0), out = h("canvas", { width: canvas.width, height: canvas.height + Math.round(top * k) }), g = out.getContext("2d");
+    g.fillStyle = css("--surface"); g.fillRect(0, 0, out.width, out.height); g.drawImage(canvas, 0, Math.round(top * k)); g.scale(k, k); g.fillStyle = css("--ink"); g.font = "800 17px system-ui, sans-serif"; g.fillText(spec.title, 8, 21);
+    if (spec.lines.length > 1) spec.lines.forEach((l, i) => { g.font = "500 14px system-ui, sans-serif"; g.fillStyle = css(l.color); g.fillRect(8, 34 + 20 * i, 18, 6); g.fillStyle = css("--ink"); g.fillText(l.name, 32, 42 + 20 * i); });
+    return out;
+  };
+  return box;
+}
+
+// ------------------------------------------------------------ 4. EXAMPLES (invented light, to practise before the build)
+const EXAMPLES = {
+  "Fluorescent lamp": { lamp: 1 }, "Fluorescent lamp, slit 0.05 mm": { lamp: 1, slit: 0.05 }, "Fluorescent lamp, slit 0.2 mm": { lamp: 1, slit: 0.2 },
+  "Fluorescent lamp, slit 0.3 mm": { lamp: 1, slit: 0.3 }, "Fluorescent lamp after a knock": { lamp: 1, knock: 0.06 }, "Fluorescent lamp and neon light": { lamp: 1, neon: 1 }, "Sodium lamp": { sodium: 1 }, "Daylight": { sun: 1 }, "Filament bulb, 2700 K": { bulb: 1 },
+  "Bulb through dye, 1 drop": { bulb: 1, dye: 0.22 }, "Bulb through dye, 2 drops": { bulb: 1, dye: 0.44 }, "Bulb through dye, 3 drops": { bulb: 1, dye: 0.66 },
+  "Red LED (use 1.80 V)": { led: 630 }, "Green LED (use 2.24 V)": { led: 525 }, "Blue LED (use 2.52 V)": { led: 465 },
+};
+function simulate(what, seed, setup = 1) {
+  let s = seed; const random = () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const noise = () => Math.sqrt(-2 * Math.log(random() + 1e-12)) * Math.cos(2 * Math.PI * random());
+  const w = 4096, hh = 240, middle = (w - 1) / 2, cal = { flip: 1, middle, setup, p: [DESIGN.focal * 1.004, (SETUPS[setup].turn - 0.7 + (what.knock || 0)) * RAD, Math.sin(60.7 * RAD), 0.01] };
+  const bump = (x, c, full) => Math.exp(-2.7726 * ((x - c) / full) ** 2), sharpFor = slit => setup === 1 ? Math.hypot(2.1 * slit, 0.46) : Math.hypot(1.1 * slit, 0.19), sharp = sharpFor(what.slit || 0.1), high = sharpFor(0.1) / sharp;
+  const light = x => {
+    let v = 0;
+    if (what.lamp) { for (const [c, k] of [[404.656, .09], [435.833, .6], [546.074, 1], [576.96, .15], [579.066, .15]]) v += k * high * bump(x, c, sharp); for (const [c, f, k] of [[487.7, 6, .02], [542.4, 3, .06], [588, 6, .02], [611.5, 3, .08]]) v += k * bump(x, c, Math.hypot(f, sharp)); v += 0.002; }
+    if (what.neon) for (const [c, k] of [[585.249, .5], [614.306, .3], [640.225, .6], [650.653, .3]]) v += k * high * bump(x, c, sharp);
+    if (what.sodium) for (const [c, k] of [[588.995, .8], [589.592, .4]]) v += k * high * bump(x, c, sharp);
+    if (what.sun) { v = 0.7 * hotBody(x, 5800) / hotBody(500, 5800); for (const [c, f, k] of [[430.8, 1.4, .4], [486.135, .8, .3], [517.2, 1.8, .4], [527, .8, .25], [589.29, 1, .2], [656.28, .8, .35], [686.9, 1.6, .4]]) v *= 1 - k * bump(x, c, f); }
+    if (what.bulb) v = 0.9 * hotBody(x, 2700) / hotBody(640, 2700) * 10 ** -((what.dye || 0) * bump(x, 520, 60));
+    if (what.led) v = 0.8 * bump(x, what.led, what.led > 600 ? 18 : 28);
+    return v;
+  };
+  const hill = (x, c, k) => Math.exp(-((x - c) ** 2) / (2 * k * k)), data = new Uint16Array(w * hh);
+  const see = [x => .03 + .85 * hill(x, 600, 38), x => .04 + hill(x, 533, 38), x => .03 + .9 * hill(x, 455, 28)], clean = see.map(() => new Float64Array(w));
+  if (!what.dark) for (let x = 0; x < w; x++) for (const part of [-0.25, 0.25]) { const wl = waveOf(cal, x + part), v = wl > 390 && wl < (setup === 1 ? 720 : 668) ? light(wl) / (1 + Math.exp((wl - 680) / 6)) : 0; see.forEach((f, c) => { clean[c][x] += v * f(wl) * 2300; }); }
+  for (let y = 0; y < hh; y++) { const share = 1 / (1 + Math.exp((Math.abs(y - 120) - 60) / 4)); for (let x = 0; x < w; x++) { const c = (y % 2) + (x % 2), e = clean[c][x] * share; data[y * w + x] = Math.max(0, Math.min(1023, Math.round(64 + (e + noise() * Math.sqrt(e + 11)) / 6.26))); } }
+  return { kind: "raw", w, h: hh, data, colours: [0, 1, 1, 2], black: [64, 64, 64, 64], white: 1023, seconds: 0.05, iso: 50, camera: "SIMULATED" };
+}
+
+// ------------------------------------------------------------ 5. LOADING PHOTOS
+// A photo is kept as a recipe (open again when needed), so ten big DNGs don't fill the phone's memory.
+const fromFile = file => async () => {
+  if (/\.(dng|tiff?)$/i.test(file.name)) return readDNG(await file.arrayBuffer());
+  const bitmap = await createImageBitmap(file).catch(() => { throw new Error(`"${file.name}" is not a photo this app can read.`); }), c = h("canvas", { width: bitmap.width, height: bitmap.height }), g = c.getContext("2d", { willReadFrequently: true });
+  g.drawImage(bitmap, 0, 0); return fromPixels(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
+};
+let busy = false;
+async function work(job) {
+  if (busy) return; busy = true; $("status").textContent = "Working…"; let problem = "";
+  await new Promise(r => setTimeout(r, 30));
+  try { await job(); } catch (e) { problem = e.message; console.error(e); }
+  busy = false; show(); if (problem) $("photos").prepend(note(problem));
+}
+const longSide = photo => {                          // the colours spread along the longer side of the bright patch
+  const reach = up => { const n = up ? photo.h : photo.w, s = new Float64Array(n), rows = up ? photo.w : photo.h; for (let r = 0; r < rows; r += 3) eachPixel(photo, up, r, (p, c, v) => { s[p] += v; });
+    const sorted = [...s].sort((a, b) => a - b), dark = sorted[n >> 2], on = [...s.keys()].filter(p => s[p] > dark + 0.05 * (sorted[n - 1] - dark)); return on.at(-1) - on[0]; };
+  return reach(true) > reach(false);
+};
+async function process(newSetup) {
+  if (!S.light.length) return;
+  const first = await S.light[0](), simulated = /SIMULATED/.test(first.camera || "");
+  const setup = `${simulated ? "simulated" : "real"} ${first.w}×${first.h}`; if (S.setup !== setup) newSetup = true;     // other photos: the old rows mean nothing
+  S.setup = setup;
+  if (newSetup || !S.band) { S.upright = longSide(first); S.band = findBand(first, S.upright); }
+  S.band = S.band.map(v => Math.max(0, Math.min((S.upright ? first.w : first.h) - 1, Math.round(v) || 0)));
+  S.first = first; S.simulated = simulated;
+  S.info = { mode: S.mode, simulated, size: first.w + "×" + first.h, kind: first.kind, seconds: first.seconds, iso: first.iso, camera: first.camera, warnings: [] };
+  const same = (a, b) => a.w === b.w && a.h === b.h && a.kind === b.kind, curves = [], dark = [];
+  for (const open of S.light) { const p = await open(); if (!same(p, first)) throw new Error("The photos have different sizes or types. Load one kind at a time."); curves.push(photoToCurve(p, S.upright, S.band)); }
+  for (const open of S.dark) {
+    const p = await open(); if (!same(p, first)) { S.info.warnings.push("The dark photos have another size or type, so they are not used."); dark.length = 0; break; }
+    if (p.seconds && (p.seconds !== first.seconds || p.iso !== first.iso)) S.info.warnings.push(`Dark photos: ${p.seconds} s, ISO ${p.iso}. Light photos: ${first.seconds} s, ISO ${first.iso}. They must be the same.`);
+    dark.push(photoToCurve(p, S.upright, S.band));
+  }
+  S.info.warnings = [...new Set(S.info.warnings)];
+  if (!dark.length) S.info.warnings.push("No dark photo is used. Cover the slit and take 3 with the same settings.");
+  if (first.kind === "photo") S.info.warnings.push("This is a normal photo, not a DNG. Line places are fine, but brightness and line width are not reliable.");
+  S.curve = average(curves, dark); S.frames = curves.map(c => average([c], dark));
+  const bright = total(S.curve), max = Math.max(...bright), over = S.curve.bright.reduce((s, v) => s + v, 0);
+  if (over) S.info.warnings.push(`${over} places are too bright (full pixels). Use a shorter shutter time, or their width and height are wrong.`);
+  else if (max < 0.08 * (first.white - first.black[0])) S.info.warnings.push("The photo is quite dark. Use a longer shutter time.");
+  S.lines = findLines(S.curve); S.pairs = {};
+  if (S.frames.length > 2) for (const l of S.lines) {   // several photos: the scatter between them is the honest error
+    const each = S.frames.map(f => fitLine(f, l.pixel, l.width / 2)?.pixel).filter(Number.isFinite), m = each.reduce((s, v) => s + v, 0) / each.length;
+    if (each.length > 2) l.error = Math.max(0.005, Math.sqrt(each.reduce((s, v) => s + (v - m) ** 2, 0) / (each.length - 1) / each.length));
+  }
+}
+const peakTop = (ys, line, reach = 1) => { let top = 0; for (let k = -reach; k <= reach; k++) top = Math.max(top, ys[Math.round(line.pixel) + k] || 0); return top; };
+const fits = () => S.cal && S.info && S.cal.simulated === S.info.simulated && S.cal.size === S.info.size && (S.cal.setup || 1) === S.mode;
+
+// ------------------------------------------------------------ 6. SCREEN: PHOTOS
+function drawPreview(canvas) {
+  const p = S.first, step = Math.max(2, Math.ceil(Math.max(p.w, p.h) / 1400) * 2), w = Math.floor(p.w / step), hh = Math.floor(p.h / step), g = canvas.getContext("2d");
+  canvas.width = w; canvas.height = hh; const image = g.createImageData(w, hh), top = p.white - p.black[0];
+  for (let y = 0; y < hh; y++) for (let x = 0; x < w; x++) {
+    const rgb = [0, 0, 0];
+    if (p.kind === "raw") for (let k = 0; k < 4; k++) { const v = p.data[(y * step + (k >> 1)) * p.w + x * step + (k & 1)] - p.black[k], c = p.colours[k]; rgb[c] = Math.max(rgb[c], v); }
+    else for (let c = 0; c < 3; c++) rgb[c] = p.data[3 * (y * step * p.w + x * step) + c];
+    for (let c = 0; c < 3; c++) image.data[4 * (y * w + x) + c] = 255 * Math.max(0, rgb[c] / top) ** 0.45;
+    image.data[4 * (y * w + x) + 3] = 255;
+  }
+  g.putImageData(image, 0, 0); const size = Math.max(2, Math.round(w / 500)), [a, b] = S.band.map(v => Math.round(v / step));
+  g.strokeStyle = "#ffffff"; g.lineWidth = size;     // the box stands around the rows, not on them
+  S.upright ? g.strokeRect(a - size / 2, size / 2, b - a + size, hh - size) : g.strokeRect(size / 2, a - size / 2, w - size, b - a + size);
+}
+function showPhotos(box) {
+  const pick = (text, key, main) => {
+    const input = h("input", { type: "file", multiple: true, hidden: true, onchange: e => {
+      const files = [...e.target.files]; if (!files.length) return;
+      S[key] = files.map(fromFile); if (key === "light") S.name = files[0].name.replace(/\.\w+$/, ""); work(process);
+    } });
+    return h("div", {}, input, button(text + (S[key].length ? ` (${S[key].length} loaded)` : ""), () => input.click(), main));
+  };
+  const mode = h("select", { onchange: e => { S.mode = +e.target.value; S.light = []; S.dark = []; S.curve = null; S.pairs = {}; remember(); show(); } }, Object.entries(SETUPS).map(([k, v]) => h("option", { value: k, selected: +k === S.mode }, v.name)));
+  const example = h("select", {}, Object.keys(EXAMPLES).map(k => h("option", {}, k)));
+  box.append(h("div", { className: "card" }, h("h2", {}, "Load photos"), h("p", { className: "soft" }, "DNG files from Open Camera are best. Choose 3 to 10 photos of the same light at once: the app averages them and gets the error from their scatter."),
+    h("div", { className: "row" }, h("label", {}, "Which phone holder is on the instrument?", mode)),
+    h("div", { className: "row" }, pick("1. Dark photos, slit covered", "dark"), pick("2. Photos of the light", "light", true)),
+    h("div", { className: "row" }, h("label", {}, "Nothing built yet? Practise with an invented photo", example), button("Load example", () => {
+      const what = EXAMPLES[example.value]; S.name = example.value; S.light = [1, 2, 3].map(i => async () => simulate(what, 100 * i + 7, S.mode)); S.dark = [1, 2].map(i => async () => simulate({ dark: 1 }, i, S.mode)); work(process);
+    }))));
+  if (!S.curve) return;
+  const canvas = h("canvas", { id: "preview" }), from = h("input", { type: "number", value: S.band[0] }), to = h("input", { type: "number", value: S.band[1] }), bright = total(S.curve);
+  box.append(h("div", { className: "card" }, h("h2", {}, S.name), h("p", { className: "soft" }, `${S.info.camera || "photo"}, ${S.info.size}, ${S.info.seconds ? `${+S.info.seconds.toPrecision(3)} s, ISO ${S.info.iso}, ` : ""}${S.light.length} photo(s). Only the rows inside the white box are used.`),
+    S.info.warnings.map(note), canvas,
+    h("div", { className: "row" }, h("label", {}, "First row", from), h("label", {}, "Last row", to), button("Use these rows", () => { S.band = [+from.value, +to.value].sort((a, b) => a - b); work(process); }),
+      button("Find them again", () => work(() => process(true))), button("Colours run the other way", () => work(async () => { S.upright = !S.upright; S.band = findBand(S.first, S.upright); await process(); })))),
+    h("div", { className: "card" }, chart({ title: S.name + (S.simulated ? " (simulated)" : ""), x: [0, bright.length - 1], xLabel: "Place on the photo (pixel)", yLabel: "Brightness (camera units)", xUnit: "px", lines: [{ name: "brightness", color: "--s1", xs: bright.map((_, i) => i), ys: bright }] }),
+      h("div", { className: "row", style: "margin-top:12px" }, button(fits() ? "See the spectrum" : "Next: calibrate", () => go(fits() ? "spectrum" : "calibrate"), true))));
+  drawPreview(canvas);
+}
+
+// ------------------------------------------------------------ 7. SCREEN: CALIBRATE
+function makeCalibration() {
+  const all = S.lines.filter(l => S.pairs[l.pixel]).map(l => ({ pixel: l.pixel, error: l.error, nm: S.pairs[l.pixel], width: l.width })), used = all.filter(k => k.nm !== S.hidden);
+  if (used.length < 3) return { problem: `Only ${used.length} lines are used. The formula needs at least 3, better 5 or more.` };
+  const middle = (S.curve.bright.length - 1) / 2; let best = null;
+  for (const flip of [1, -1]) { const c = calibrate(used, middle, flip, S.mode), miss = Math.hypot(...c.misses); if (c.cov.length && (!best || miss < best.miss)) best = { c, miss }; }
+  if (!best) return { problem: "No fit found. Check which line is which." };
+  const cal = { ...best.c, simulated: S.simulated, size: S.info.size, made: new Date(Date.now() - 60000 * new Date().getTimezoneOffset()).toISOString().slice(0, 16).replace("T", " "), lamp: S.name }, test = all.find(k => k.nm === S.hidden);
+  if (test) cal.test = { nm: test.nm, got: waveOf(cal, test.pixel), error: waveError(cal, test.pixel, test.error) };
+  return { cal, used };
+}
+function showCalibrate(box) {
+  if (S.curve) {
+    if (!Object.keys(S.pairs).length) { const m = matchMercury(S.lines, S.curve.bright.length, S.mode); if (m) for (const k of m.pairs) S.pairs[k.pixel] = k.nm; }
+    const matched = Object.keys(S.pairs).length, bright = total(S.curve), { cal, used, problem } = makeCalibration();
+    const choose = l => h("select", { onchange: e => { for (const k in S.pairs) if (S.pairs[k] === +e.target.value) delete S.pairs[k]; +e.target.value ? S.pairs[l.pixel] = +e.target.value : delete S.pairs[l.pixel]; show(); } },
+      h("option", { value: 0 }, "not used"), KNOWN.map(k => h("option", { value: k.nm, selected: S.pairs[l.pixel] === k.nm }, `${k.nm} ${k.name}`)));
+    const card = h("div", { className: "card" }, h("h2", {}, "Which pixel is which wavelength?"),
+      h("p", { className: "soft" }, matched ? `The app compared "${S.name}" with the mercury pattern and filled in ${matched} lines. Check them.` : "Load a photo of a fluorescent lamp first. No mercury pattern was found in this photo. Is the right phone holder chosen in Photos?"),
+      h("p", { className: "soft" }, "Best: load photos of the lamp and photos of an orange neon light together, and choose the neon lines 585.249 and 640.225 below. Mercury has no line in the red, so without neon the red end is only a guess."),
+      chart({ title: S.name + (S.simulated ? " (simulated)" : ""), x: [0, bright.length - 1], xLabel: "Place on the photo (pixel)", yLabel: "Brightness (camera units)", xUnit: "px",
+        lines: [{ name: "brightness", color: "--s1", xs: bright.map((_, i) => i), ys: bright }], marks: S.lines.map(l => ({ x: l.pixel, y: peakTop(bright, l), size: l.stands, text: S.pairs[l.pixel] ? S.pairs[l.pixel].toFixed(1) : "?" })) }),
+      table(["Line at pixel", "This is", "Formula misses by"], S.lines.map(l => { const i = used?.findIndex(k => k.pixel === l.pixel) ?? -1;
+        return [`${l.pixel.toFixed(2)} ± ${l.error.toFixed(2)}`, choose(l), i >= 0 ? `${cal.misses[i] >= 0 ? "+" : ""}${nm(cal.misses[i], 3)}` : S.pairs[l.pixel] === S.hidden ? "hidden (test line)" : cal ? `lies at about ${nm(waveOf(cal, l.pixel), 1)}` : ""]; })),
+      h("div", { className: "row", style: "margin-top:12px" }, h("label", {}, "Test line, kept out of the formula", h("select", { onchange: e => { S.hidden = +e.target.value; show(); } }, h("option", { value: 0 }, "none"), [...new Set(Object.values(S.pairs))].sort().map(v => h("option", { value: v, selected: v === S.hidden }, String(v)))))));
+    if (problem) card.append(note(problem));
+    else {
+      const t = cal.test, off = t && t.got - t.nm;
+      card.append(h("div", { className: "tiles" },
+        t ? tile("Honest test", `${off >= 0 ? "+" : ""}${nm(off, 3)}`, `hidden line ${t.nm}: measured ${t.got.toFixed(3)} ± ${t.error.toFixed(3)}`, Math.abs(off) < 0.5 ? "good" : "bad") : tile("Honest test", "none", "choose a test line"),
+        tile("Scatter of the fit", cal.free > 0 ? nm(cal.rms, 3) : "unknown", cal.free > 0 ? `${used.length} lines used` : "3 lines always fit perfectly"),
+        tile("One pixel", nm(nmPerPixel(cal, pixelOf(cal, 546)), 3), "at 546 nm")));
+      card.append(h("div", { className: "row" }, button("Use this calibration", () => { S.cal = cal; S.bulb = null; remember(); go("spectrum"); }, true)));
+    }
+    box.append(card);
+  } else box.append(h("div", { className: "card" }, h("h2", {}, "Which pixel is which wavelength?"), h("p", {}, "Load photos of a fluorescent lamp first."), button("Load photos", () => go("photos"), true)));
+  if (!S.cal) return loadSave(box);
+  const kelvin = h("input", { type: "number", value: S.bulb?.kelvin || 2700, step: 50 }), ready = fits();
+  box.append(h("div", { className: "card" }, h("h2", {}, "Did something move?"), h("p", { className: "soft" }, `Calibration in use: "${S.cal.lamp}", ${S.cal.made}. Turned since then: ${((S.cal.turned || 0) / RAD).toFixed(3)}°. Load a new lamp photo, then press the button: the green line at 546.074 nm shows how far the phone turned. After a hard knock, or if the DVD moved, calibrate again.`),
+      button("Correct the turn with this lamp photo", () => {
+        const near = ready ? S.lines.filter(l => Math.abs(waveOf(S.cal, l.pixel) - GREEN) < 3).sort((a, b) => b.stands - a.stands)[0] : null;
+        if (!near) return alert("No strong line within 3 nm of 546.074 nm in this photo. Load a lamp photo, or calibrate again.");
+        const was = S.cal.turned || 0; S.cal = correctTurn(S.cal, near.pixel); remember(); show(); alert(`The phone turned by ${((S.cal.turned - was) / RAD).toFixed(3)}°. All wavelengths are corrected now.`);
+      })),
+    h("div", { className: "card" }, h("h2", {}, "Make brightness fair"), h("p", { className: "soft" }, `The phone sees green better than red or violet. A filament bulb has a known spectrum, so it shows how much. ${S.bulb ? `In use: "${S.bulb.name}", ${S.bulb.kelvin} K.` : "Not done yet: heights of different colours can't be compared."}`),
+      h("div", { className: "row" }, h("label", {}, "Bulb temperature (K), on the box", kelvin), button("Use this photo as the bulb", () => {
+        if (!ready) return alert("Load a photo of a filament bulb first.");
+        S.bulb = { name: S.name, kelvin: +kelvin.value, s: sensitivity(total(S.curve), S.cal, +kelvin.value) }; remember(); go("spectrum");
+      }))));
+  loadSave(box);
+}
+function loadSave(box) {
+  const file = h("input", { type: "file", hidden: true, onchange: async e => { try { restore(await e.target.files[0].text()); remember(); show(); } catch { alert("This is not a file saved by this app."); } } });
+  box.append(h("div", { className: "card" }, h("h2", {}, "Take it to the other device"), h("p", { className: "soft" }, "One file with the calibration, kept spectra and experiments."),
+    h("div", { className: "row" }, button("Save everything", () => download("spectrometer.json", pack(), "application/json")), file, button("Open a saved file", () => file.click()))));
+}
+
+// ------------------------------------------------------------ 8. SCREEN: SPECTRUM
+let options = { fair: true, same: true, dips: false, over: {} };
+function spectrumNow() { return { name: S.name, simulated: S.simulated, xs: total(S.curve).map((_, p) => waveOf(S.cal, p)), raw: total(S.curve), rgb: S.curve.rgb, photos: S.light.length, seconds: S.info.seconds, iso: S.info.iso }; }
+const fair = s => S.bulb && options.fair ? Array.from(s.raw, (v, p) => S.bulb.s[p] > 0.04 ? v / S.bulb.s[p] : NaN) : Array.from(s.raw);
+function guess(line, wave, error, width) {
+  if (width > 4) return "wide: LED, dye or lamp coating, not an atom";
+  const near = [...KNOWN, ...(S.mode === 2 ? GHOSTS : [])].map(k => ({ ...k, off: wave - k.nm })).filter(k => Math.abs(k.off) < Math.max(S.mode === 2 ? 0.2 : 0.35, 3 * error)).sort((a, b) => Math.abs(a.off) - Math.abs(b.off))[0];
+  return near ? `could be ${near.name} ${near.nm} (${near.off >= 0 ? "+" : ""}${near.off.toFixed(2)})` : "";
+}
+const measured = line => { const wave = waveOf(S.cal, line.pixel), k = nmPerPixel(S.cal, line.pixel); return { wave, error: waveError(S.cal, line.pixel, line.error), width: line.width * k, widthError: line.widthError * k }; };
+function needSpectrum(box) {
+  if (S.curve && fits()) return false;
+  const why = !S.curve ? "Load a photo first." : !S.cal ? "Calibrate first: the app doesn't know yet which pixel is which wavelength." : "The calibration belongs to other photos (another size, another phone holder, or simulated and real mixed). Calibrate again with these.";
+  box.append(h("div", { className: "card" }, h("p", {}, why), button(S.curve ? "Calibrate" : "Load photos", () => go(S.curve ? "calibrate" : "photos"), true))); return true;
+}
+function csv(s) {
+  const lines = [`# ${s.name}${s.simulated ? " (SIMULATED, not a measurement)" : ""}`, `# photos: ${s.photos}, shutter: ${s.seconds ?? "?"} s, ISO: ${s.iso ?? "?"}`,
+    `# calibration: ${S.cal.lamp}, ${S.cal.made}, turned since then ${((S.cal.turned || 0) / RAD).toFixed(4)} degrees, fit scatter ${Number.isFinite(S.cal.rms) ? S.cal.rms.toFixed(4) : "?"} nm`,
+    `# nm = ${step(S.cal)}*(sin(atan(u*(1-${(S.cal.p[3] || 0).toFixed(8)}*(u/${S.cal.middle})^2)/${S.cal.p[0].toFixed(4)})+${S.cal.p[1].toFixed(8)})+${S.cal.p[2].toFixed(8)}), u = ${S.cal.flip}*(pixel-${(S.cal.middle + S.cal.shift).toFixed(4)})`,
+    `# brightness corrected with: ${S.bulb ? `${S.bulb.name}, ${S.bulb.kelvin} K` : "nothing"}`, "pixel,nm,nm_error,red,green,blue,sum,sum_corrected"], f = v => Number.isFinite(v) ? +v.toPrecision(6) : "";
+  s.xs.forEach((x, p) => { if (x > 380 && x < 730) lines.push([p, x.toFixed(4), waveError(S.cal, p).toFixed(4), ...s.rgb.map(c => f(c[p])), f(s.raw[p]), S.bulb && S.bulb.s[p] > 0.04 ? f(s.raw[p] / S.bulb.s[p]) : ""].join()); });
+  return lines.join("\n") + "\n";
+}
+function showSpectrum(box) {
+  if (needSpectrum(box)) return;
+  const now = spectrumNow(), colours = ["--s1", "--s2", "--s3"], all = [now, ...S.kept.filter(k => options.over[k.name] && k.name !== now.name)].slice(0, 3);
+  const scale = all.length > 1 && options.same, lines = all.map((s, i) => { const ys = fair(s), max = Math.max(...ys.filter((v, p) => s.xs[p] > 410 && s.xs[p] < 690 && Number.isFinite(v))); return { name: all.length > 1 && s.simulated ? s.name + " (simulated)" : all.length > 1 ? s.name : "brightness", color: colours[i], xs: s.xs, ys: scale ? ys.map(v => 100 * v / max) : ys }; });
+  const found = options.dips ? findLines(S.curve, { dips: true }) : S.lines, rows = found.map(l => ({ l, ...measured(l) })).filter(r => r.wave > 385 && r.wave < 725);
+  const plot = chart({ title: all.length > 1 ? "Spectra" : now.name + (now.simulated ? " (simulated)" : ""), x: SETUPS[S.mode].show, xLabel: "Wavelength (nm)", xUnit: "nm", strip: true, yLabel: scale ? "Brightness, highest = 100" : S.bulb && options.fair ? "Brightness, corrected" : "Brightness (camera units)", lines,
+    marks: rows.map(r => ({ x: r.wave, y: peakTop(lines[0].ys, r.l, options.dips ? 15 : 1), size: r.l.stands, text: r.wave.toFixed(1) })) });
+  const tick = (text, key, on = options) => h("label", { className: "tick" }, h("input", { type: "checkbox", checked: !!on[key], onchange: e => { on[key] = e.target.checked; show(); } }), text);
+  box.append(h("div", { className: "card" }, plot, h("div", { className: "row", style: "margin-top:8px" }, tick("Look for dark lines (daylight)", "dips"), S.bulb ? tick("Fair brightness", "fair") : null, S.kept.length ? tick("Same height", "same") : null),
+    S.kept.some(k => k.name !== now.name) ? h("div", { className: "row" }, h("span", { className: "soft" }, "Compare with (2 at most):"), S.kept.filter(k => k.name !== now.name).map(k => tick(k.name, k.name, options.over))) : null,
+    h("div", { className: "row" }, button("Keep this spectrum", () => { S.kept = [...S.kept.filter(k => k.name !== now.name), { ...now, xs: Array.from(now.xs), raw: Array.from(now.raw), rgb: now.rgb.map(c => Array.from(c)) }]; remember(); show(); }, true),
+      button("Save numbers (CSV)", () => download(fileName(now.name) + ".csv", csv(now), "text/csv")), button("Save picture (PNG)", () => plot.picture().toBlob(b => download(fileName(now.name) + ".png", b))))),
+    h("div", { className: "card" }, h("h2", {}, options.dips ? "Dark lines" : "Lines"), !S.bulb ? h("p", { className: "soft" }, "Heights of different colours can't be compared yet: photograph a filament bulb, then use \"Make brightness fair\" in Calibrate.") : null,
+      rows.length ? table(["Wavelength", "Width", "Photon energy", "Idea"], rows.map(r => [`${r.wave.toFixed(2)} ± ${Math.max(0.01, r.error).toFixed(2)} nm`, `${r.width.toFixed(2)} nm${r.l.bright ? " (too bright)" : ""}`, `${(1239.842 / r.wave).toFixed(3)} eV`, guess(r.l, r.wave, r.error, r.width)]))
+        : h("p", {}, "No separate lines: this light is a smooth rainbow."),
+      rows.some(r => r.wave > S.cal.range[1] + 20 || r.wave < S.cal.range[0] - 20) ? note(`The calibration lines go from ${S.cal.range[0].toFixed(0)} to ${S.cal.range[1].toFixed(0)} nm. Outside this range the wavelengths rest only on the formula. Check one known red line.`) : null));
+  if (S.kept.length) box.append(h("div", { className: "card" }, h("h2", {}, "Kept spectra"), table(["Name", "Photos", ""], S.kept.map(k => [k.name + (k.simulated ? " (simulated)" : ""), String(k.photos), button("Delete", () => { S.kept = S.kept.filter(o => o !== k); delete options.over[k.name]; remember(); show(); })]))));
+}
+
+// ------------------------------------------------------------ 9. SCREEN: EXPERIMENTS
+let question = "slit";
+const QUESTIONS = {
+  slit: { title: "What limits the sharpness?", about: "Photograph the same lamp with different slit widths and see how wide one line gets. This is the main experiment: IYPT 2027 problem 2.", x: "Slit width (mm)", y: "Line width (nm)",
+    think: "Does the straight line go through zero? What does it mean if it doesn't? Compare the slope with your own prediction (Check A)." },
+  led: { title: "How big is Planck's constant?", about: "Measure the colour of 3 or more LEDs and the voltage where each just starts to glow. The slope gives Planck's constant h.", x: "1 / wavelength (1/µm)", y: "Voltage (V)",
+    think: "Why is the voltage where it \"just starts\" hard to measure? Which way does that push your h?" },
+  dye: { title: "How much dye is in the water?", about: "Photograph a bulb through clear water, then through coloured water, with the same settings. Keep the clear one, then load the coloured one.", x: "Amount of dye (drops, g/l …)", y: "Absorbance",
+    think: "Until what amount does it stay a straight line? What breaks it: the dye, or stray light in your box?" },
+};
+function showExperiments(box) {
+  const q = QUESTIONS[question], data = S.experiments[question], can = S.curve && fits();
+  const card = h("div", { className: "card" }, h("div", { className: "row" }, h("label", {}, "Question", h("select", { onchange: e => { question = e.target.value; show(); } }, Object.entries(QUESTIONS).map(([k, v]) => h("option", { value: k, selected: k === question }, v.title))))), h("p", {}, q.about));
+  const add = (x, y, dy, name) => { if (!Number.isFinite(x) || !Number.isFinite(y)) return alert("Fill in the number first."); data.push({ x, y, dy, name, simulated: S.simulated }); remember(); show(); };
+  if (!can) { box.append(card); needSpectrum(card); }
+  else if (question === "slit") {
+    const rows = S.lines.map(l => ({ l, ...measured(l) })), line = h("select", {}, rows.map((r, i) => h("option", { value: i, selected: Math.abs(r.wave - GREEN) < 1.5 }, `${r.wave.toFixed(1)} nm, width ${r.width.toFixed(2)} nm`))), slit = h("input", { type: "number", step: 0.01, min: 0 });
+    card.append(h("div", { className: "row" }, h("label", {}, `Line in "${S.name}"`, line), h("label", {}, "Slit width (mm)", slit), button("Add this point", () => { const r = rows[+line.value]; if (r) add(slit.valueAsNumber, r.width, r.widthError, S.name); }, true)));
+  } else if (question === "led") {
+    const now = spectrumNow(), r = widePeak(now.xs, S.bulb ? Array.from(now.raw, (v, p) => S.bulb.s[p] > 0.04 ? v / S.bulb.s[p] : NaN) : Array.from(now.raw)), volt = h("input", { type: "number", step: 0.01 });
+    if (!S.bulb) card.append(note("Brightness is not corrected yet, so the colour of a wide LED peak is shifted by a few nm. Photograph a filament bulb first (Calibrate, \"Make brightness fair\")."));
+    card.append(h("div", { className: "row" }, h("label", {}, "Voltage (V)", volt), button("Add this point", () => add(1000 / r.wave, volt.valueAsNumber, 0, S.name), true)), h("p", {}, `Middle of the peak in "${S.name}": ${r.wave.toFixed(1)} nm, ${r.width.toFixed(0)} nm wide.`));
+  } else {
+    const clear = h("select", {}, S.kept.map(k => h("option", {}, k.name))), at = h("input", { type: "number", value: options.dyeAt || 520 }), amount = h("input", { type: "number", step: 0.1, min: 0 }), ref = S.kept.find(k => k.name === (options.clear || S.kept[0]?.name));
+    if (!ref) card.append(note("Load the photo through clear water, open Spectrum and press \"Keep this spectrum\". Then load the coloured one."));
+    else {
+      clear.value = ref.name; clear.onchange = () => { options.clear = clear.value; show(); }; at.onchange = () => { options.dyeAt = at.valueAsNumber; show(); };
+      const now = spectrumNow(), A = absorbance(now.raw, ref.raw, 0.02 * Math.max(...ref.raw)), spots = A.map((v, p) => Math.abs(now.xs[p] - at.valueAsNumber) < 3 ? v : NaN).filter(Number.isFinite), mean = spots.reduce((s, v) => s + v, 0) / spots.length, dy = Math.max(0.001, Math.sqrt(spots.reduce((s, v) => s + (v - mean) ** 2, 0) / (spots.length - 1) / spots.length));
+      if (ref.seconds !== now.seconds || ref.iso !== now.iso) card.append(note("The two photos have different shutter times or ISO, so the absorbance is wrong."));
+      card.append(h("div", { className: "row" }, h("label", {}, "Clear water", clear), h("label", {}, "At wavelength (nm)", at), h("label", {}, "Amount of dye", amount), button("Add this point", () => add(amount.valueAsNumber, mean, dy, now.name), true)),
+        chart({ title: `Absorbance of "${now.name}"${now.simulated ? " (simulated)" : ""}`, x: S.mode === 2 ? [410, 660] : [410, 680], xLabel: "Wavelength (nm)", xUnit: "nm", strip: true, yLabel: "Absorbance", lines: [{ name: "absorbance", color: "--s1", xs: now.xs, ys: A }] }), h("p", { className: "soft" }, `Mean from ${at.value - 3} to ${+at.value + 3} nm: ${mean.toFixed(3)} ± ${dy.toFixed(3)}`));
+    }
+  }
+  if (can) box.append(card);
+  if (!data.length) return;
+  const fit = data.length > 1 && new Set(data.map(p => p.x)).size > 1 ? straightLine(data) : null, xs = data.map(p => p.x), pad = 0.08 * (Math.max(...xs) - Math.min(...xs) || 1), x = [question === "led" ? Math.min(...xs) - pad : 0, Math.max(...xs) + pad];
+  const pm = (v, d, digits) => `${v.toFixed(digits)} ± ${Number.isFinite(d) ? d.toFixed(digits) : "?"}`, e = 1.602176634e-19, c = 299792458, tiles = [];
+  if (fit) {
+    if (question === "led") tiles.push(tile("Planck's constant", `${pm(fit.b * 1e-6 * e / c * 1e34, fit.db * 1e-6 * e / c * 1e34, 2)}`, "× 10⁻³⁴ J s. The true value is 6.626"));
+    else tiles.push(tile("Slope", pm(fit.b, fit.db, 3), question === "slit" ? "nm per mm of slit" : "absorbance per unit of dye"));
+    tiles.push(tile("Value at zero", pm(fit.a, fit.da, 3), question === "slit" ? "nm" : question === "led" ? "V" : ""));
+  }
+  box.append(h("div", { className: "card" }, chart({ title: q.title + (data.some(p => p.simulated) ? " (simulated points)" : ""), x, xLabel: q.x, yLabel: q.y, fixed: true, points: data, zero: question === "led" ? false : undefined, lines: fit ? [{ name: "straight line", color: "--soft", dash: [6, 4], xs: x, ys: x.map(v => fit.a + fit.b * v) }] : [] }),
+    fit ? h("div", { className: "tiles" }, tiles) : h("p", { className: "soft" }, "Add more points to get a line."), h("p", {}, h("strong", {}, "Think: "), q.think),
+    table([q.x, q.y, "From", ""], data.map(p => [String(+p.x.toFixed(4)), p.dy ? `${p.y.toFixed(3)} ± ${p.dy.toFixed(3)}` : String(p.y), p.name, button("Delete", () => { data.splice(data.indexOf(p), 1); remember(); show(); })])),
+    h("div", { className: "row", style: "margin-top:12px" }, button("Save numbers (CSV)", () => download(question + ".csv", [`${q.x},${q.y},error,from,simulated`, ...data.map(p => [p.x, p.y, p.dy || "", JSON.stringify(p.name), p.simulated].join())].join("\n") + "\n", "text/csv")))));
+}
+
+// ------------------------------------------------------------ 10. START
+const TABS = { photos: ["Photos", showPhotos], calibrate: ["Calibrate", showCalibrate], spectrum: ["Spectrum", showSpectrum], experiments: ["Experiments", showExperiments] };
+let tab = "photos";
+function go(name) { tab = name; show(); scrollTo(0, 0); }
+function show() {
+  document.querySelector("nav").replaceChildren(...Object.entries(TABS).map(([k, [text]]) => { const b = button(text, () => go(k)); b.setAttribute("role", "tab"); b.setAttribute("aria-selected", String(k === tab)); return b; }));
+  for (const [k, [, draw]] of Object.entries(TABS)) { $(k).className = k === tab ? "on" : ""; $(k).replaceChildren(); if (k === tab) draw($(k)); }
+  if (forgets) $(tab).prepend(note("This browser can't remember your data. Press \"Save everything\" in Calibrate before you close it."));
+  $("status").textContent = busy ? "Working…" : !S.cal ? "Not calibrated" : `Calibrated ${S.cal.made}${S.cal.simulated ? " (simulated)" : ""}`;
+}
+try { const old = localStorage.getItem("spectrometer"); if (old) restore(old); } catch { /* no memory in this browser */ }
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", show);
+show();
+</script>
+</body>
+</html>
